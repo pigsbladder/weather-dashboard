@@ -362,10 +362,8 @@ function summary(c, h) {
   const windAlert = (state.alerts?.alerts || []).find((a) => /wind|gale|storm|hurricane/i.test(a.event) && Date.parse(a.onset) <= Date.now());
   if (windAlert && gust < 25) parts.push(`A ${windAlert.event} is in effect, so open ground and the water are windier than this sheltered station shows.`);
 
-  const spread = c.tempf != null && c.dewPoint != null ? c.tempf - c.dewPoint : null;
-  if (spread != null && spread <= 2 && (c.humidity ?? 0) >= 95) {
-    parts.push(`The dew point is ${fmt(C.delta(spread), 1)}° below the air temperature, so expect fog.`);
-  }
+  // (No fog line: in Ketchikan rain the air is near-saturated almost daily, so a
+  // dew-point rule cried fog constantly. Real fog shows up as an NWS alert.)
 
   const p3 = valueAgo(h, 'baromrelin', 3);
   if (c.baromrelin != null && p3 != null) {
@@ -579,7 +577,7 @@ function renderHumidity() {
   const { current: c, history: h } = state.data;
   const spread = c.tempf != null && c.dewPoint != null ? c.tempf - c.dewPoint : null;
   const yest = valueAgo(h, 'humidity', 24);
-  const note = spread != null && spread <= 2 && c.humidity >= 95 ? 'Air is saturated. Fog likely.'
+  const note = spread != null && spread <= 2 && c.humidity >= 95 ? 'Air is saturated.'
     : c.humidity >= 80 ? 'Damp air.' : c.humidity <= 30 ? 'Dry air.' : 'Comfortable.';
   $('tileHumidity').innerHTML = `
     ${heading('humidity', 'Humidity')}
