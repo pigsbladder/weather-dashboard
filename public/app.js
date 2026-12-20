@@ -197,10 +197,10 @@ async function loadRainYear() {
   try {
     state.rainYear = await getJSON('/api/rain-year', { cache: yearPolls ? 'no-store' : 'default' });
     renderRain();
-    if (state.rainYear.pending && yearPolls++ < 8) setTimeout(loadRainYear, 12_000);
-  } catch {
-    if (yearPolls++ < 8) setTimeout(loadRainYear, 15_000); // e.g. Ambient rate limit; try again
-  }
+    if (!state.rainYear.pending) return;
+  } catch { /* e.g. Ambient rate limit; retry below */ }
+  if (yearPolls++ < 8) setTimeout(loadRainYear, 12_000);
+  else { state.yearGaveUp = true; renderRain(); } // stop the placeholder, show a dash
 }
 
 let rainPolls = 0;
@@ -209,8 +209,14 @@ async function loadRainMonth() {
     state.rain = await getJSON('/api/rain-month', { cache: rainPolls ? 'no-store' : 'default' });
     renderCalendar();
     // The server fills in a few past days per request; keep asking until done.
-    if (state.rain.pending && rainPolls++ < 10) setTimeout(loadRainMonth, 10_000);
-  } catch { /* calendar shows today only */ }
+    if (state.rain.pending) {
+      if (rainPolls++ < 10) setTimeout(loadRainMonth, 10_000);
+      else { state.rainGaveUp = true; renderCalendar(); } // stop shimmering, show dashes
+    }
+  } catch {
+    state.rainGaveUp = true; // calendar shows today only
+    renderCalendar();
+  }
 }
 
 function setNotice(msg) { $('notice').textContent = msg; $('notice').hidden = !msg; }
@@ -482,6 +488,11 @@ function yearNote(c) {
   return ` Year total counts from ${name}, when the station started reporting.`;
 }
 
+// True while the computed yearly total is still being added up
+function yearLoading(c) {
+  return c.yearlyrainin == null && !state.yearGaveUp && (!state.rainYear || state.rainYear.pending);
+}
+
 function renderRain() {
   const { current: c, history: h } = state.data, u = U();
   $('tileRain').innerHTML = `
@@ -493,7 +504,9 @@ function renderRain() {
     ${kv([
       ['This week', fmt(C.rain(c.weeklyrainin), u.rainDp)],
       ['This month', fmt(C.rain(c.monthlyrainin), u.rainDp)],
-      ['This year', fmt(C.rain(yearTotal(c)), u.rainDp)],
+      ['This year', yearLoading(c)
+        ? '<span class="skel" role="status" aria-label="Loading this year’s total"></span>'
+        : fmt(C.rain(yearTotal(c)), u.rainDp)],
     ])}
     <p class="muted small">${c.lastRain && !c.hourlyrainin ? `Last rain ${ago(new Date(c.lastRain).getTime())}. ` : ''}Amounts in ${u.rain === 'in' ? 'inches' : 'millimetres'}.${yearNote(c)}</p>`;
 }
@@ -635,6 +648,8 @@ function renderCalendar() {
   const amt = (v) => `${fmt(C.rain(v), u.rainDp)} ${u.rain}`;
   // Full words for the pace sentence ("11.02 inches so far" reads better than "11.02 in so far")
   const words = (v) => `${fmt(C.rain(v), u.rainDp)} ${state.metric ? 'mm' : 'inches'}`;
+  // True until the daily totals arrive (or we give up on them)
+  const loading = !state.rainGaveUp && (!state.rain || state.rain.pending);
 
   // --- calendar cells ---
   let cells = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<span class="cal-head">${d}</span>`).join('');
@@ -642,8 +657,9 @@ function renderCalendar() {
   for (let d = 1; d <= daysIn; d++) {
     const v = vals[d], future = d > now.d;
     const band = rainBand(v, thresholds(m, d));
-    const label = future ? '' : v == null ? '—' : v === 0 ? '0' : fmt(C.rain(v), u.rainDp);
-    cells += `<div class="cal-day${d === now.d ? ' today' : ''}${band ? ` ${band.cls}` : ''}"${band ? ` style="background:${band.bg}"` : ''} aria-label="${monthName} ${d}: ${future ? 'future' : `${label} ${u.rain}${band ? `, ${band.word}` : ''}`}">
+    const skeleton = loading && !future && d !== now.d && v == null; // past day we haven't heard about yet
+    const label = future || skeleton ? '' : v == null ? '—' : v === 0 ? '0' : fmt(C.rain(v), u.rainDp);
+    cells += `<div class="cal-day${d === now.d ? ' today' : ''}${skeleton ? ' loading' : ''}${band ? ` ${band.cls}` : ''}"${band ? ` style="background:${band.bg}"` : ''} aria-label="${monthName} ${d}: ${future ? 'future' : skeleton ? 'loading' : `${label} ${u.rain}${band ? `, ${band.word}` : ''}`}">
       <span class="d num">${d}</span><span class="v">${label}</span></div>`;
   }
 
@@ -678,18 +694,20 @@ function renderCalendar() {
           <span><i class="fill"></i>This month</span><span><i></i>Normal by today</span><span><i class="month"></i>Normal for the month</span>
         </div>
       </div>`;
-    chart = runningChart(vals, now.d, daysIn, normTo, monthName, amt);
+    // The chart adds up daily totals, so it waits until they're all in
+    chart = loading
+      ? '<p class="loading-note" role="status">Loading this month’s daily totals…</p>'
+      : runningChart(vals, now.d, daysIn, normTo, monthName, amt);
   }
 
   $('running').innerHTML = chart;
-  const filling = state.rain?.pending ? ' Filling in earlier days…' : '';
   const source = tToday.fromNormals ? ' Colours and normals: NOAA 1991–2020, Ketchikan airport.' : '';
   el.innerHTML = `
-    <div class="row-between">${heading('rainfall', `Rainfall, ${monthName} ${y}`)}</div>
+    <div class="row-between">${heading('rainfall', `Rainfall, ${monthName} ${y}`)}${loading ? '<span class="loading-note" role="status">Loading daily totals…</span>' : ''}</div>
     ${pace}
     <div class="cal">${cells}</div>
     ${legend}
-    <p class="muted small">Today is outlined.${source}${filling}</p>`;
+    <p class="muted small">Today is outlined.${source}</p>`;
 }
 
 // Running total this month vs the normal running total.

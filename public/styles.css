@@ -402,3 +402,36 @@ h2 { font-size: 18px; font-weight: 700; }
   .more { margin-left: auto; }
   .tide-chart svg { min-width: 720px; } /* keep labels readable; scroll sideways */
 }
+
+/* --- Loading states ------------------------------------------------------------ */
+
+/* Calendar days waiting on their totals */
+.cal-day.loading { position: relative; overflow: hidden; }
+.cal-day.loading::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(241, 246, 248, 0.09), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+
+/* "This year" placeholder */
+.skel {
+  display: inline-block; width: 3.4ch; height: 0.85em; border-radius: 6px;
+  background: var(--line); vertical-align: -0.1em;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+/* Spinner + text (calendar heading, running chart) */
+.loading-note { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin: 0; }
+.loading-note::before {
+  content: ''; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid var(--line); border-top-color: var(--teal);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-day.loading::after, .skel, .loading-note::before { animation: none; }
+}
